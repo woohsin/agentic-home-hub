@@ -33,8 +33,19 @@
 
 import * as mock from './mockApi'
 
-/** BFF 統一入口。merchant-api / app-api 皆掛在同一個 port。 */
-export const BASE_URL = 'http://52.10.163.115:8100'
+/** 位址若沒設定時的退路，避免 .env 遺漏就整個連不上 */
+const DEFAULT_BASE_URL = 'https://d2zjm4bnq2dedx.cloudfront.net'
+
+/**
+ * BFF 統一入口。merchant-api / app-api 皆掛在同一個網域下。
+ *
+ * 由 .env 的 VITE_API_BASE_URL 決定（ngrok 通道或 EC2 直連皆可），
+ * 換網址時不需要改程式碼 —— 但 Vite 只在啟動時讀 .env，改完要重啟 dev server。
+ * 去掉結尾斜線，避免與 path 併接後出現雙斜線。
+ */
+export const BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL?.trim() || DEFAULT_BASE_URL
+).replace(/\/+$/, '')
 
 // ─── 登入狀態 ───
 
@@ -79,8 +90,31 @@ class ApiError extends Error {
   }
 }
 
+/** 取 hostname；BASE_URL 格式有誤時回空字串，不讓模組初始化就整個炸掉 */
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname
+  } catch {
+    console.warn('[API] BASE_URL 格式不正確:', url)
+    return ''
+  }
+}
+
+/**
+ * 是否經由 ngrok 通道
+ *
+ * ngrok 對「看起來像瀏覽器」的請求（依 User-Agent 判斷）會先回一頁警告頁
+ * （ERR_NGROK_6024、Content-Type: text/plain）而不是真正的 API 回應，
+ * 導致 JSON.parse 全數失敗，必須帶 ngrok-skip-browser-warning 才會放行。
+ *
+ * 只在走 ngrok 時附加：這是非簡單 header，會觸發 CORS preflight，
+ * 直連 EC2 時多送反而可能因後端未允許此 header 而被擋。
+ */
+const usesNgrokTunnel = /\.ngrok(-free)?\.(dev|app|io)$/i.test(hostnameOf(BASE_URL))
+
 const defaultHeaders: HeadersInit = {
   'Content-Type': 'application/json',
+  ...(usesNgrokTunnel ? { 'ngrok-skip-browser-warning': 'true' } : {}),
 }
 
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {

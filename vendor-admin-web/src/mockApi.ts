@@ -120,6 +120,26 @@ export interface OrderVendorData {
   preferredContactTime?: string
 }
 
+/**
+ * 訂單的顧客評價（mms_order_review）
+ *
+ * GET /merchant-api/vendors/{id}/orders 的每筆訂單已附掛 review 物件，
+ * 因此後台不需要另外呼叫 reviews 端點就能逐筆顯示。
+ */
+export interface OrderReviewInfo {
+  /** 總評分 1–5；後端可能只留文字而沒給分 */
+  rating: number | null
+  /** 各面向評分，key 已轉成中文標籤 */
+  dimensions: { label: string; score: number }[]
+  content: string
+  /** 評價附圖 URL */
+  media: string[]
+  /** 評價時間（已格式化） */
+  createdAt: string
+  /** 後端狀態碼（mms_order_review.status） */
+  status?: string
+}
+
 export interface OrderRecord {
   id: string // order_no
   customerName: string
@@ -136,6 +156,8 @@ export interface OrderRecord {
   serviceId?: number
   /** 接單時帶入的原始諮詢表單內容（後端 vendor_data） */
   vendorData?: OrderVendorData
+  /** 顧客對這筆訂單的評價；尚未評價時為 undefined */
+  review?: OrderReviewInfo
 }
 
 // ---------- Mock Data ----------

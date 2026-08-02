@@ -9,9 +9,10 @@ import {
   ORDER_STATUS_MAP,
   type OrderRecord,
   type OrderStatusCode,
+  type OrderReviewInfo,
 } from '@/api'
 import { useServiceContext } from '@/contexts/ServiceContext'
-import { ArrowUpDown } from 'lucide-react'
+import { ArrowUpDown, MessageSquare } from 'lucide-react'
 
 function getStatusVariant(status: OrderStatusCode) {
   switch (status) {
@@ -25,7 +26,40 @@ function getStatusVariant(status: OrderStatusCode) {
 
 const ALL_STATUSES: OrderStatusCode[] = ['11', '12', '04', '80', '90']
 
-type SortKey = 'id' | 'customerName' | 'serviceName' | 'finalAmount' | 'serviceTime' | 'orderStatus'
+/** 以實心／空心星星呈現 1–5 分 */
+function Stars({ rating }: { rating: number }) {
+  const rounded = Math.round(rating)
+  return (
+    <span className="text-amber-500" aria-label={`${rating} 分`}>
+      {'★'.repeat(Math.min(5, rounded))}
+      <span className="text-slate-300">{'★'.repeat(Math.max(0, 5 - rounded))}</span>
+    </span>
+  )
+}
+
+/** 表格內的評價摘要：分數 + 是否有留言 */
+function ReviewSummaryCell({ review }: { review?: OrderReviewInfo }) {
+  if (!review) {
+    return <span className="text-xs text-slate-400">尚未評價</span>
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 text-sm">
+      {review.rating != null ? (
+        <>
+          <Stars rating={review.rating} />
+          <span className="font-medium text-slate-700">{review.rating.toFixed(1)}</span>
+        </>
+      ) : (
+        <span className="text-xs text-slate-500">有留言</span>
+      )}
+      {review.content && (
+        <MessageSquare className="h-3.5 w-3.5 text-slate-400" aria-label="有文字評論" />
+      )}
+    </span>
+  )
+}
+
+type SortKey = 'id' | 'customerName' | 'finalAmount' | 'serviceTime' | 'orderStatus'
 type SortDir = 'asc' | 'desc'
 
 export default function Orders() {
@@ -204,10 +238,10 @@ export default function Orders() {
             <TableRow>
               <TableHead><SortHeader label="訂單編號" field="id" /></TableHead>
               <TableHead><SortHeader label="客戶姓名" field="customerName" /></TableHead>
-              <TableHead><SortHeader label="服務項目" field="serviceName" /></TableHead>
               <TableHead><SortHeader label="實付金額" field="finalAmount" /></TableHead>
               <TableHead><SortHeader label="預約服務時間" field="serviceTime" /></TableHead>
               <TableHead><SortHeader label="訂單狀態" field="orderStatus" /></TableHead>
+              <TableHead className="text-center">顧客評價</TableHead>
               <TableHead className="text-center">切換狀態</TableHead>
             </TableRow>
           </TableHeader>
@@ -227,13 +261,16 @@ export default function Orders() {
                 >
                   <TableCell className="font-mono text-sm">{order.id}</TableCell>
                   <TableCell>{order.customerName}</TableCell>
-                  <TableCell>{order.serviceName}</TableCell>
                   <TableCell>NT$ {order.finalAmount.toLocaleString()}</TableCell>
                   <TableCell className="text-sm">{order.serviceTime}</TableCell>
                   <TableCell>
                     <Badge variant={getStatusVariant(order.orderStatus)}>
                       {ORDER_STATUS_MAP[order.orderStatus]}
                     </Badge>
+                  </TableCell>
+                  {/* 顧客評價：後端已把 review 附掛在訂單上，逐筆直接顯示 */}
+                  <TableCell className="text-center">
+                    <ReviewSummaryCell review={order.review} />
                   </TableCell>
                   <TableCell className="text-center" onClick={(e) => e.stopPropagation()}>
                     <select
@@ -339,29 +376,6 @@ export default function Orders() {
               </div>
             </section>
 
-            {/* Order Items */}
-            <section className="space-y-2">
-              <h3 className="text-sm font-semibold text-slate-700 border-b border-slate-200 pb-1">服務項目明細</h3>
-              <div className="rounded-md border border-slate-200 overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead className="bg-slate-50">
-                    <tr>
-                      <th className="text-left px-3 py-2 font-medium text-slate-600">項目</th>
-                      <th className="text-center px-3 py-2 font-medium text-slate-600">數量</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detailOrder.orderItems.map((item, idx) => (
-                      <tr key={idx} className="border-t border-slate-100">
-                        <td className="px-3 py-2">{item.name}</td>
-                        <td className="px-3 py-2 text-center">{item.quantity}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
             {/* 原始諮詢表單內容（接單時存入 vendor_data）*/}
             {detailOrder.vendorData ? (
               <section className="space-y-2">
@@ -462,6 +476,78 @@ export default function Orders() {
                 </p>
               </section>
             )}
+
+            {/* ⭐ 顧客評價（mms_order_review，隨訂單一併回傳）*/}
+            <section className="space-y-2">
+              <h3 className="text-sm font-semibold text-slate-700 border-b border-slate-200 pb-1">
+                ⭐ 顧客評價
+              </h3>
+
+              {detailOrder.review ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {detailOrder.review.rating != null ? (
+                      <>
+                        <Stars rating={detailOrder.review.rating} />
+                        <span className="text-sm font-semibold text-slate-800">
+                          {detailOrder.review.rating.toFixed(1)} / 5
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-sm text-slate-500">未給總評分</span>
+                    )}
+                    {detailOrder.review.createdAt && (
+                      <span className="text-xs text-slate-400">
+                        評於 {detailOrder.review.createdAt}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* 各面向評分（後端 rating_detail，非必填）*/}
+                  {detailOrder.review.dimensions.length > 0 && (
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                      {detailOrder.review.dimensions.map((d) => (
+                        <span key={d.label} className="text-slate-600">
+                          {d.label}
+                          <span className="ml-1 font-medium text-slate-900">{d.score}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {detailOrder.review.content ? (
+                    <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed rounded-md bg-slate-50 border border-slate-200 p-3">
+                      {detailOrder.review.content}
+                    </p>
+                  ) : (
+                    <p className="text-sm text-slate-400">顧客只給了評分，沒有留下文字評論</p>
+                  )}
+
+                  {/* 評價附圖 */}
+                  {detailOrder.review.media.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {detailOrder.review.media.map((url, idx) => (
+                        <a
+                          key={`${url}-${idx}`}
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block h-20 w-20 overflow-hidden rounded-md border border-slate-200 hover:ring-2 hover:ring-blue-400"
+                        >
+                          <img
+                            src={url}
+                            alt={`評價附圖 ${idx + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-slate-400 py-1">顧客尚未對這筆訂單留下評價</p>
+              )}
+            </section>
 
             {/* Status Switch */}
             <section className="space-y-3 pt-2 border-t border-slate-200">

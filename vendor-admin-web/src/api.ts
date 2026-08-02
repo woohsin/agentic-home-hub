@@ -1358,9 +1358,45 @@ interface ApiOrderItem {
   remark?: string | null
   /** 接單時帶入的原始諮詢內容，結構由前端定義（見 buildOrderVendorData） */
   vendor_data?: Record<string, unknown> | null
-  review?: unknown | null
+  /**
+   * 該訂單的顧客評價，由後端附掛在訂單上（實測 GET /vendors/{id}/orders
+   * 每筆都帶，尚未評價時為 null）。有這份資料就不必再打 reviews 端點。
+   */
+  review?: ApiOrderReview | null
   cre_time?: string | null
   [key: string]: unknown
+}
+
+/**
+ * 把訂單附掛的 review 轉為前端型別
+ *
+ * 沒有評分、沒有面向分數也沒有留言時視為「尚未評價」回 undefined，
+ * 避免畫面出現一個空白的評價區塊。
+ */
+function mapOrderReview(
+  raw: ApiOrderReview | null | undefined
+): mock.OrderReviewInfo | undefined {
+  if (!raw) return undefined
+
+  const dimensions = Object.entries(raw.rating_detail ?? {})
+    .filter(([, score]) => typeof score === 'number')
+    .map(([key, score]) => ({ label: RATING_DIMENSION_LABELS[key] ?? key, score }))
+  const content = (raw.review_content ?? '').trim()
+
+  if (raw.overall_rating == null && dimensions.length === 0 && content === '') {
+    return undefined
+  }
+
+  return {
+    rating: raw.overall_rating,
+    dimensions,
+    content,
+    media: (raw.media ?? []).filter(
+      (m): m is string => typeof m === 'string' && m.trim() !== ''
+    ),
+    createdAt: raw.cre_time ? new Date(raw.cre_time).toLocaleString('zh-TW') : '',
+    status: raw.status ?? undefined,
+  }
 }
 
 /** 將後端 vendor_data 還原為前端型別。非預期結構則回 undefined */
@@ -1470,6 +1506,7 @@ function mapApiOrderToLocal(item: ApiOrderItem): mock.OrderRecord {
     orderItems,
     serviceId: item.service_id ?? undefined,
     vendorData: parseOrderVendorData(item.vendor_data),
+    review: mapOrderReview(item.review),
     _recordId: item.record_id, // 保留供 PATCH 更新用
   } as mock.OrderRecord & { _recordId: number }
 }
@@ -2796,6 +2833,7 @@ export type {
   SummaryGenerateStatus,
   ServiceReviewBreakdown,
   OrderVendorData,
+  OrderReviewInfo,
   FeedbackAnswerItem,
   FeedbackAnswerSection,
   DashboardStats,

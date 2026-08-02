@@ -75,7 +75,7 @@ export default function ServiceLabels() {
     if (serviceId == null) return
     setSaving(true)
     try {
-      const result = await updateServiceLabels(serviceId, selectedIds)
+      const result = await updateServiceLabels(serviceId, selectedIds, serviceType)
       setSelectedIds(result.selectedIds)
       if (result.allLabels.length > 0) setAllLabels(result.allLabels)
       showToast('服務標籤已儲存')

@@ -1667,9 +1667,20 @@ function splitLabels(items: ApiServiceLabel[]): {
   }
 }
 
+/** 取原始標籤清單（GET 專用；PUT 的回應格式不同，見 updateServiceLabels） */
+async function fetchServiceLabelsRaw(serviceId: number): Promise<ApiServiceLabel[]> {
+  const data = await apiFetch<ApiListResponse<ApiServiceLabel> | ApiServiceLabel[]>(
+    `/merchant-api/services/${serviceId}/labels`
+  )
+  return extractItems(data)
+}
+
 /**
  * 8. 取得特定服務的標籤與勾選狀態
  * GET /merchant-api/services/{service_id}/labels
+ *
+ * 此端點已由後端依服務類型過濾（實測 service 18 回 6 筆、service 20 回 7 筆、
+ * service 22 回 1 筆），是「該服務可用標籤」的權威來源。
  */
 export async function getServiceLabels(
   serviceId: number,
@@ -1680,10 +1691,7 @@ export async function getServiceLabels(
   selectedIds: number[]
 }> {
   try {
-    const data = await apiFetch<ApiListResponse<ApiServiceLabel> | ApiServiceLabel[]>(
-      `/merchant-api/services/${serviceId}/labels`
-    )
-    const items = extractItems(data)
+    const items = await fetchServiceLabelsRaw(serviceId)
     return splitLabels(filterLabelsByServiceType(items, serviceType))
   } catch (err) {
     console.warn('[ServiceLabels] Real API failed:', err)
@@ -1697,28 +1705,39 @@ export async function getServiceLabels(
  * PUT /merchant-api/services/{service_id}/labels
  * Body：{ label_ids: number[], upd_id }
  *
- * 後端以整批覆寫方式重建關聯，並回傳與 GET 相同格式的更新後清單。
+ * ⚠️ **PUT 的回應不能當作標籤字典使用。**
+ * 實測 PUT 回的是系統「全部標籤」（28 筆），而 GET 回的是該服務類型
+ * 適用的標籤（同一個 service 18 只有 6 筆）。先前直接採用 PUT 的回應，
+ * 導致儲存後畫面瞬間冒出所有標籤（含其他服務類型的）。
+ *
+ * 因此寫入成功後改以 GET 回讀權威清單，順便驗證後端真的寫進去了。
  */
 export async function updateServiceLabels(
   serviceId: number,
-  labelIds: number[]
+  labelIds: number[],
+  /** 該服務的 type，回讀時沿用同一套過濾條件 */
+  serviceType?: string
 ): Promise<{ success: boolean; allLabels: mock.ServiceLabel[]; selectedIds: number[] }> {
   try {
-    const data = await apiFetch<ApiListResponse<ApiServiceLabel> | ApiServiceLabel[]>(
-      `/merchant-api/services/${serviceId}/labels`,
-      { method: 'PUT', body: jsonBody({ label_ids: labelIds }) }
-    )
-    const items = extractItems(data)
-    // 後端理應回傳更新後清單；若回空則以送出值為準
-    if (items.length === 0) {
-      return { success: true, allLabels: [], selectedIds: labelIds }
-    }
-    return { success: true, ...splitLabels(items) }
+    await apiFetch(`/merchant-api/services/${serviceId}/labels`, {
+      method: 'PUT',
+      body: jsonBody({ label_ids: labelIds }),
+    })
   } catch (err) {
     // ⚠️ 不退回 Mock：過去這裡會回 success 讓畫面顯示「已更新」，
     // 但後端沒寫入，下次登入標籤又變回原樣（使用者實際踩過的坑）
     console.warn('[UpdateServiceLabels] Real API failed:', err)
     throw err
+  }
+
+  // 寫入已成功；回讀失敗不算儲存失敗，只是拿不到最新字典
+  try {
+    const items = await fetchServiceLabelsRaw(serviceId)
+    return { success: true, ...splitLabels(filterLabelsByServiceType(items, serviceType)) }
+  } catch (readErr) {
+    console.warn('[UpdateServiceLabels] 寫入成功但回讀失敗:', readErr)
+    // allLabels 回空陣列，呼叫端會保留畫面上原有的標籤字典
+    return { success: true, allLabels: [], selectedIds: labelIds }
   }
 }
 
